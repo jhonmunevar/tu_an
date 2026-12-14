@@ -1,0 +1,396 @@
+#################### NUEVA CELDA ZEPPELIN ####################
+%md
+# # Motor de Indicadores — Módulo Sociodemográfico (BRD 6.5) v0.1
+# Mismo diseño del motor: **comportamiento en código** (catálogo Anexo A) y **reglas en parámetros** (PRM_* del modelo V1.5).
+# Entidad evaluada = **fuente** (`secuencia_fuente` de soc_fuentes). Corte = el más reciente de cada fuente.
+#
+# | Indicador | Pregunta | Elemento | Afectado si |
+# |---|---|---|---|
+# | SOC001–SOC004 | ¿Un mismo valor (correo, celular, tel. casa, dir. casa) está en muchos terceros? | valor | terceros distintos > N |
+# | SOC101–SOC106 (PN) / SOC201–SOC206 (PJ) | ¿Un tercero tiene muchos valores distintos de una variable? | tercero | valores distintos > N |
+# | SOC301 | ¿Hay registros duplicados (mismo tercero, valor y fecha_ultimo_reporte)? | registro | duplicados ≥ N |
+# | VOL007 | ¿Cambió mucho el # de registros cargados por variable? | — | \|% variación\| ≥ umbral |
+#
+# `MODO_DEMO = True` genera una fuente sintética con casos plantados para mostrar el motor sin depender de la tabla real.
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 1. CONFIGURACIÓN =====================
+from pyspark.sql import functions as F, Window
+import functools, datetime, uuid, random
+
+MODO_DEMO      = True     # False = leer la tabla real definida en PRM_VARIABLE (TABLA_SOC)
+BASE           = "/datalake/spbcifin"
+TABLA_SOC      = BASE + "/PENDIENTE_tabla_sociodemografica.parquet"   # P-48: confirmar tabla y columnas de soc_fuentes
+FORMATO_FUENTE = "delta"
+RUTA_SALIDA    = "/user/jmuneva/data_monitoring/soc"   # Fact_Regla y fact_REGISTROAFECTADO del paquete SO
+FORMATO_SALIDA = "delta"
+COD_PAQUETE    = "SO"
+MAX_MUESTRA    = 20       # ejemplos de terceros/valores guardados por elemento afectado (detalle del tablero)
+ID_EJECUCION   = datetime.datetime.now().strftime("%Y%m%d%H%M%S") + "_" + uuid.uuid4().hex[:6]
+print("Ejecución:", ID_EJECUCION, "| modo demo:", MODO_DEMO, "| salida:", RUTA_SALIDA)
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 2. CATÁLOGO EN CÓDIGO (Anexo A — parte SOC) =====================
+# patron, variable lógica, tipo_persona, operador, nivel, sentido M11, usa corte anterior
+CAT_SOC = {}
+for cod, var in [("SOC001", "CORREO_ELECTRONICO"), ("SOC002", "CELULAR"),
+                 ("SOC003", "TELEFONO_RESIDENCIA"), ("SOC004", "DIRECCION_RESIDENCIA")]:
+    CAT_SOC[cod] = dict(patron="VALOR_MULTI_TERCERO", variable=var, tipo_persona=None,
+                        operador="GT", nivel="ELEMENTO", sentido="NUMERICO_SUPERIOR", corte_anterior=False)
+VARS_TERCERO = ["TELEFONO_RESIDENCIA", "TELEFONO_EMPRESA", "DIRECCION_RESIDENCIA",
+                "DIRECCION_EMPRESA", "CORREO_ELECTRONICO", "CELULAR"]          # orden BRD 6.5 (101..106 / 201..206)
+for i, var in enumerate(VARS_TERCERO, 1):
+    for pref, tp in (("SOC1", "PN"), ("SOC2", "PJ")):
+        CAT_SOC["%s0%d" % (pref, i)] = dict(patron="TERCERO_MULTI_VALOR", variable=var, tipo_persona=tp,
+                                           operador="GT", nivel="ELEMENTO", sentido="NUMERICO_SUPERIOR",
+                                           corte_anterior=False)
+CAT_SOC["SOC301"] = dict(patron="DUPLICADOS", variable="*", tipo_persona=None, operador="GE", nivel="ENTIDAD",
+                         sentido="NUMERICO_SUPERIOR", corte_anterior=False)
+CAT_SOC["VOL007"] = dict(patron="VOLUMEN", variable="*", tipo_persona=None, operador="ABS_GE", nivel="ENTIDAD",
+                         sentido="PORCENTAJE_BILATERAL", corte_anterior=True)
+assert len(CAT_SOC) == 18
+print("Indicadores SOC en el catálogo:", len(CAT_SOC))
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 3. PARÁMETROS PRM_* (réplica V1.5, paquete SO) =====================
+# PRM_VARIABLE: variable lógica -> expresión física. es_soc=1 = variable sociodemográfica sujeta a control
+# (BRD: "las variables sujetas a control deberán administrarse de manera parametrizable").
+# normalizacion: TELEFONO (solo dígitos) | EMAIL (minúsculas) | TEXTO (mayúsculas, sin tildes, espacios simples)
+# Teléfonos: llave compuesta teléfono + ciudad + departamento (BRD 6.5, P-29).
+prm_variable_so = spark.createDataFrame([
+    ("ID_TERCERO",           "CODIGO", "concat_ws('-', TIPO_IDENTIFICACION, NUMERO_IDENTIFICACION)", 0, "TEXTO"),
+    ("TIPO_IDENTIFICACION",  "CODIGO", "TIPO_IDENTIFICACION",   0, "CODIGO"),
+    ("SECUENCIA_FUENTE",     "NUMERICO","SECUENCIA_FUENTE",     0, "CODIGO"),
+    ("FECHA_ULTIMO_REPORTE", "FECHA",  "FECHA_ULTIMO_REPORTE",  0, "FECHA"),
+    ("FECHA_CORTE",          "FECHA",  "FECHA_CORTE",           0, "FECHA"),
+    ("TELEFONO_RESIDENCIA",  "TEXTO",  "TELEFONO_RESIDENCIA|CIUDAD_RESIDENCIA|DEPTO_RESIDENCIA", 1, "TELEFONO"),
+    ("TELEFONO_EMPRESA",     "TEXTO",  "TELEFONO_EMPRESA|CIUDAD_EMPRESA|DEPTO_EMPRESA",          1, "TELEFONO"),
+    ("DIRECCION_RESIDENCIA", "TEXTO",  "DIRECCION_RESIDENCIA",  1, "TEXTO"),
+    ("DIRECCION_EMPRESA",    "TEXTO",  "DIRECCION_EMPRESA",     1, "TEXTO"),
+    ("CORREO_ELECTRONICO",   "TEXTO",  "CORREO_ELECTRONICO",    1, "EMAIL"),
+    ("CELULAR",              "TEXTO",  "CELULAR",               1, "TELEFONO")],
+    "nombre_variable string, tipo_variable string, columna_fisica string, es_soc int, normalizacion string")
+
+# PRM_INDICADOR_PAQUETE (SO): umbral de entidad 1/1/1 (al menos un elemento afectado) y N por elemento.
+# SOC105 N=11 sale del ejemplo del DDD; los demás N son DEMO hasta cargar los valores de Jimmy.
+filas_ip = []
+for cod, c in CAT_SOC.items():
+    if c["patron"] in ("VALOR_MULTI_TERCERO", "TERCERO_MULTI_VALOR"):
+        n = 11.0 if cod in ("SOC105", "SOC205") else 2.0
+        filas_ip.append((cod, "NO_APLICA", 1.0, 1.0, 1.0, n))
+    elif cod == "SOC301":
+        filas_ip.append((cod, "NO_APLICA", 1.0, 1.0, 1.0, None))          # BRD: N >= 1 registros duplicados
+    else:
+        filas_ip.append((cod, "NO_APLICA", 15.0, 10.0, 5.0, None))         # VOL007: % variación (DEMO)
+prm_indicador_paquete_so = spark.createDataFrame(filas_ip,
+    "cod_indicador string, tipo_reporte string, umbral_pequena double, umbral_mediana double, "
+    "umbral_grande double, umbral_elemento double")
+
+# PRM_HOMOLOGACION TIPO_PERSONA (BRD 6.5 / DDD CP-PRM-021)
+prm_tipo_persona = spark.createDataFrame(
+    [(str(t), "PN") for t in (1, 3, 4, 5, 6, 9, 10, 12, 13)] + [(str(t), "PJ") for t in (2, 7, 8, 11)],
+    "tipo_identificacion string, tipo_persona string")
+
+# PRM_CLASIFICACION (volumen de la fuente en el corte)
+prm_clasificacion = spark.createDataFrame([
+    (1, 0, 100000, 85.0), (2, 100001, 1000000, 90.0), (3, 1000001, None, 95.0)],
+    "cod_clasificacion int, volumen_min long, volumen_max long, meta_ratio double")
+
+prm_variable_so.show(truncate=False)
+prm_indicador_paquete_so.orderBy("cod_indicador").show(30, truncate=False)
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 4. FUENTE (DEMO o REAL) =====================
+def fuente_demo():
+    """Fuente sintética con 4 fuentes y casos plantados para cada indicador."""
+    random.seed(7)
+    filas, hoy = [], datetime.date(2026, 11, 30)
+    for fuente in (2541, 2344, 522, 5664):
+        for t in range(1, 401):
+            tipo = random.choice(["1", "1", "1", "3", "2", "7"])
+            num = "%d%05d" % (fuente, t)
+            fp = hoy - datetime.timedelta(days=random.randint(30, 400))
+            filas.append((tipo, num, fuente, "60%07d" % t, "BOGOTA", "CUNDINAMARCA", "60%07d" % (t + 5000),
+                          "BOGOTA", "CUNDINAMARCA", "CALLE %d # %d-%d" % (t, t % 50, t % 99),
+                          "CARRERA %d # 10-20" % t, "tercero%d@correo.com" % t, "3%09d" % t, fp, hoy, hoy))
+        # SOC001/SOC002: un correo y un celular compartidos por 6 terceros
+        for t in range(1, 7):
+            filas.append(("1", "%d%05d" % (fuente, t), fuente, None, None, None, None, None, None, None, None,
+                          "Compartido@Correo.com ", "300 111 2233", hoy, hoy, hoy))
+        # SOC105/SOC106: un tercero PN con 12 correos y 4 celulares distintos
+        for k in range(12):
+            filas.append(("1", "%d%05d" % (fuente, 10), fuente, None, None, None, None, None, None, None, None,
+                          "otro%d@correo.com" % k, "31%08d" % (k % 4), hoy, hoy, hoy))
+        # SOC301: tres registros iguales (ejemplo BRD: tel 5624447, mismo tercero y fecha_ultimo_reporte)
+        for d in (1, 2, 3):
+            filas.append(("1", "%d%05d" % (fuente, 20), fuente, "5624447", "Bogotá", "Cundinamarca", None, None,
+                          None, None, None, None, None, hoy - datetime.timedelta(days=30 * d), hoy, hoy))
+    return spark.createDataFrame(filas,
+        "TIPO_IDENTIFICACION string, NUMERO_IDENTIFICACION string, SECUENCIA_FUENTE long, "
+        "TELEFONO_RESIDENCIA string, CIUDAD_RESIDENCIA string, DEPTO_RESIDENCIA string, TELEFONO_EMPRESA string, "
+        "CIUDAD_EMPRESA string, DEPTO_EMPRESA string, DIRECCION_RESIDENCIA string, DIRECCION_EMPRESA string, "
+        "CORREO_ELECTRONICO string, CELULAR string, FECHA_PRIMER_REPORTE date, FECHA_ULTIMO_REPORTE date, "
+        "FECHA_CORTE date")
+
+fuente_raw = fuente_demo() if MODO_DEMO else spark.read.format(FORMATO_FUENTE).load(TABLA_SOC)
+
+# Validación PRM_VARIABLE <-> esquema real (columnas físicas separadas por '|' = llave compuesta)
+errores_config, variables = [], {}
+for r in prm_variable_so.collect():
+    faltan = [c for p in r.columna_fisica.split("|") for c in [p.strip()]
+              if "(" not in c and c not in fuente_raw.columns]
+    if faltan:
+        errores_config.append("Variable %s: no existen %s" % (r.nombre_variable, faltan))
+    else:
+        variables[r.nombre_variable] = r
+print("Variables OK:", len(variables), "| errores de configuración:", errores_config or "ninguno")
+assert not errores_config, "Corrija PRM_VARIABLE (celda 3) antes de continuar"
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 5. MODELO LÓGICO Y NORMALIZACIÓN =====================
+TILDES, SIN_TILDES = "ÁÉÍÓÚÜÑáéíóúüñ", "AEIOUUNaeiouun"
+
+def norm(col, tipo):
+    c = F.trim(col.cast("string"))
+    if tipo == "TELEFONO": c = F.regexp_replace(c, "[^0-9]", "")
+    elif tipo == "EMAIL":  c = F.lower(F.regexp_replace(c, "\\s", ""))
+    elif tipo == "TEXTO":  c = F.regexp_replace(F.upper(F.translate(c, TILDES, SIN_TILDES)), "\\s+", " ")
+    elif tipo == "CODIGO": c = F.when(c.rlike("^[0-9]+$"), F.regexp_replace(c, "^0+(?=.)", "")).otherwise(c)
+    return F.when(c == "", None).otherwise(c)       # vacío = nulo (lo controla EST001, no los SOC)
+
+def expr_variable(r):
+    partes = [p.strip() for p in r.columna_fisica.split("|")]
+    if len(partes) == 1:
+        return norm(F.expr(partes[0]), r.normalizacion)
+    principal = norm(F.col(partes[0]), r.normalizacion)                # teléfono: dígitos
+    resto = [norm(F.col(p), "TEXTO") for p in partes[1:]]              # ciudad/depto: texto normalizado
+    return F.when(principal.isNotNull(), F.concat_ws("|", principal, *resto))
+
+logico = fuente_raw.select(*[
+    (expr_variable(r) if r.tipo_variable != "FECHA" else F.to_date(F.expr(r.columna_fisica))).alias(n)
+    for n, r in variables.items()])
+
+# Tipo de persona por homologación del tipo de documento (sin homologar = NO_CLASIFICADO, P-37)
+hom_tp = prm_tipo_persona.select(norm(F.col("tipo_identificacion"), "CODIGO").alias("_tid"),
+                                 F.col("tipo_persona").alias("_tp"))
+logico = (logico.join(F.broadcast(hom_tp), F.col("TIPO_IDENTIFICACION") == F.col("_tid"), "left")
+                .withColumn("TIPO_PERSONA", F.coalesce("_tp", F.lit("NO_CLASIFICADO")))
+                .drop("_tid", "_tp"))
+
+# Corte: el más reciente de cada fuente (Excel catálogo: "mes ejecución − X o más reciente")
+logico = logico.withColumn("ID_CORTE", F.date_format("FECHA_CORTE", "yyyyMM"))
+w = Window.partitionBy("SECUENCIA_FUENTE")
+actual = logico.withColumn("_max", F.max("ID_CORTE").over(w)).filter(F.col("ID_CORTE") == F.col("_max")).drop("_max")
+
+# Formato largo: una fila por (fuente, tercero, variable, valor). Así todos los SOC son agregaciones simples.
+vars_soc = [n for n, r in variables.items() if r.es_soc == 1]
+stack = "stack(%d, %s) as (VARIABLE, VALOR)" % (len(vars_soc), ", ".join("'%s', %s" % (v, v) for v in vars_soc))
+largo = (actual.select("ID_CORTE", "SECUENCIA_FUENTE", "ID_TERCERO", "TIPO_PERSONA", "FECHA_ULTIMO_REPORTE", F.expr(stack))
+               .filter(F.col("VALOR").isNotNull()).cache())
+
+print("Registros fuente:", actual.count(), "| valores sociodemográficos (formato largo):", largo.count())
+largo.groupBy("SECUENCIA_FUENTE", "ID_CORTE").count().orderBy("SECUENCIA_FUENTE").show()
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 6. CÁLCULO DE LOS INDICADORES =====================
+G = ["ID_CORTE", "SECUENCIA_FUENTE"]
+n_elem = {r.cod_indicador: r.umbral_elemento for r in prm_indicador_paquete_so.collect()}
+detalles, resumenes = [], []
+
+def muestra(col):
+    return F.slice(F.array_sort(F.collect_set(col)), 1, MAX_MUESTRA)
+
+# ---- SOC001–SOC004: un valor asociado a más de N terceros (elemento = valor) ----
+for cod, c in CAT_SOC.items():
+    if c["patron"] != "VALOR_MULTI_TERCERO": continue
+    el = (largo.filter(F.col("VARIABLE") == c["variable"])
+              .groupBy(*G, "VALOR").agg(F.countDistinct("ID_TERCERO").alias("valor_medido"),
+                                        muestra("ID_TERCERO").alias("relacionados"))
+              .withColumn("cod_indicador", F.lit(cod)).withColumn("variable_evaluada", F.lit(c["variable"]))
+              .withColumn("tipo_persona", F.lit(None).cast("string"))
+              .withColumn("n_aplicado", F.lit(n_elem[cod])).withColumn("llave_elemento", F.col("VALOR")))
+    detalles.append(el.drop("VALOR"))
+
+# ---- SOC101–SOC106 (PN) / SOC201–SOC206 (PJ): un tercero con más de N valores distintos ----
+for cod, c in CAT_SOC.items():
+    if c["patron"] != "TERCERO_MULTI_VALOR": continue
+    el = (largo.filter((F.col("VARIABLE") == c["variable"]) & (F.col("TIPO_PERSONA") == c["tipo_persona"]))
+              .groupBy(*G, "ID_TERCERO").agg(F.countDistinct("VALOR").alias("valor_medido"),
+                                             muestra("VALOR").alias("relacionados"))
+              .withColumn("cod_indicador", F.lit(cod)).withColumn("variable_evaluada", F.lit(c["variable"]))
+              .withColumn("tipo_persona", F.lit(c["tipo_persona"]))
+              .withColumn("n_aplicado", F.lit(n_elem[cod])).withColumn("llave_elemento", F.col("ID_TERCERO")))
+    detalles.append(el.drop("ID_TERCERO"))
+
+elementos = functools.reduce(lambda a, b: a.unionByName(b), detalles) \
+                     .withColumn("afectado", F.col("valor_medido") > F.col("n_aplicado"))   # operador GT
+
+res_elem = (elementos.groupBy(*G, "cod_indicador", "variable_evaluada", "tipo_persona")
+                     .agg(F.count(F.lit(1)).alias("registros_evaluados"),
+                          F.sum(F.col("afectado").cast("int")).alias("registros_afectados"))
+                     .withColumn("medida_actual", F.col("registros_afectados").cast("double"))
+                     .withColumn("valor_indicador", F.col("registros_afectados").cast("double")))
+resumenes.append(res_elem)
+
+# ---- SOC301: duplicados = mismo tercero + mismo valor + misma fecha_ultimo_reporte (ignora fecha_primer_reporte) ----
+grupos = largo.groupBy(*G, "VARIABLE", "ID_TERCERO", "VALOR", "FECHA_ULTIMO_REPORTE").agg(F.count(F.lit(1)).alias("veces"))
+soc301 = (grupos.groupBy(*G, "VARIABLE")
+               .agg(F.sum("veces").alias("registros_evaluados"),                                    # registros recibidos
+                    F.sum(F.when(F.col("veces") > 1, F.col("veces")).otherwise(0)).alias("registros_afectados"),  # en duplicidad
+                    F.sum(F.col("veces") - 1).alias("duplicados_exceso"))                           # recibidos − únicos
+               .withColumnRenamed("VARIABLE", "variable_evaluada")
+               .withColumn("cod_indicador", F.lit("SOC301")).withColumn("tipo_persona", F.lit(None).cast("string"))
+               .withColumn("medida_actual", F.col("registros_afectados").cast("double"))
+               .withColumn("valor_indicador", F.round(F.col("registros_afectados") / F.col("registros_evaluados") * 100, 4)))
+resumenes.append(soc301.drop("duplicados_exceso"))
+dup_detalle = (grupos.filter("veces > 1")
+                     .select(*G, F.lit("SOC301").alias("cod_indicador"), F.col("VARIABLE").alias("variable_evaluada"),
+                             F.lit(None).cast("string").alias("tipo_persona"),
+                             F.concat_ws("|", "ID_TERCERO", "VALOR").alias("llave_elemento"),
+                             F.col("veces").cast("long").alias("valor_medido"), F.lit(None).cast("double").alias("n_aplicado"),
+                             F.array(F.col("FECHA_ULTIMO_REPORTE").cast("string")).alias("relacionados"),
+                             F.lit(True).alias("afectado")))
+
+# ---- VOL007: registros cargados por fuente y variable (se compara contra el corte anterior) ----
+vol007 = (largo.groupBy(*G, F.col("VARIABLE").alias("variable_evaluada"))
+               .agg(F.count(F.lit(1)).alias("registros_evaluados"))
+               .withColumn("registros_afectados", F.col("registros_evaluados"))
+               .withColumn("medida_actual", F.col("registros_evaluados").cast("double"))
+               .withColumn("valor_indicador", F.lit(None).cast("double"))
+               .withColumn("cod_indicador", F.lit("VOL007")).withColumn("tipo_persona", F.lit(None).cast("string")))
+resumenes.append(vol007)
+
+resumen = functools.reduce(lambda a, b: a.unionByName(b, allowMissingColumns=True), resumenes)
+print("Indicadores calculados:", resumen.select("cod_indicador").distinct().count())
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 7. EVALUACIÓN -> FACT_REGLA =====================
+def existe(ruta):
+    p = spark._jvm.org.apache.hadoop.fs.Path(ruta)
+    return p.getFileSystem(spark._jsc.hadoopConfiguration()).exists(p)
+
+def corte_menos(c, n=1):
+    t = int(c[:4]) * 12 + int(c[4:]) - 1 - n
+    return "%04d%02d" % (t // 12, t % 12 + 1)
+
+RUTA_FACT = RUTA_SALIDA + "/fact_regla"
+corte_ant = F.udf(corte_menos)
+
+# Corte anterior (solo VOL007): lo guarda el propio motor en ejecuciones previas
+if existe(RUTA_FACT):
+    ant = (spark.read.format(FORMATO_SALIDA).load(RUTA_FACT).filter("cod_indicador = 'VOL007'")
+           .select(F.col("id_corte").alias("_corte_ant"), "secuencia_fuente", "variable_evaluada",
+                   F.col("medida_actual").alias("medida_anterior")))
+else:
+    ant = spark.createDataFrame([], "_corte_ant string, secuencia_fuente long, variable_evaluada string, medida_anterior double")
+
+r = (resumen.withColumnRenamed("ID_CORTE", "id_corte").withColumnRenamed("SECUENCIA_FUENTE", "secuencia_fuente")
+            .withColumn("_corte_ant", corte_ant("id_corte")))
+r = r.join(ant, ["_corte_ant", "secuencia_fuente", "variable_evaluada"], "left").drop("_corte_ant")
+es_vol = F.col("cod_indicador") == "VOL007"
+r = (r.withColumn("medida_anterior", F.when(es_vol, F.col("medida_anterior")))
+      .withColumn("valor_indicador", F.when(es_vol & (F.col("medida_anterior") > 0),
+                  F.round((F.col("medida_actual") - F.col("medida_anterior")) / F.col("medida_anterior") * 100, 4))
+                  .otherwise(F.col("valor_indicador")))
+      .withColumn("estado_evaluacion", F.when(es_vol & F.col("medida_anterior").isNull(), "LINEA_BASE_SIN_CORTE_ANTERIOR")
+                                        .when(es_vol & (F.col("medida_anterior") == 0), "ERROR_CARGUE_ANTERIOR")
+                                        .otherwise("EVALUADO")))
+
+# Clasificación de la fuente por volumen del corte (Q-01; volumen de la fuente, P-41)
+vol = actual.groupBy(F.col("ID_CORTE").alias("id_corte"), F.col("SECUENCIA_FUENTE").alias("secuencia_fuente")) \
+            .agg(F.count(F.lit(1)).alias("volumen_registros"))
+vol = (vol.join(F.broadcast(prm_clasificacion), (F.col("volumen_registros") >= F.col("volumen_min")) &
+                (F.col("volumen_max").isNull() | (F.col("volumen_registros") <= F.col("volumen_max"))), "left")
+          .select("id_corte", "secuencia_fuente", "volumen_registros",
+                  F.col("cod_clasificacion").alias("clasificacion_corte"), "meta_ratio"))
+
+cat_df = spark.createDataFrame([(k, v["operador"], v["nivel"], v["sentido"]) for k, v in CAT_SOC.items()],
+                               "cod_indicador string, operador string, nivel string, sentido string")
+d = (r.join(vol, ["id_corte", "secuencia_fuente"], "left").join(cat_df, "cod_indicador")
+      .join(prm_indicador_paquete_so, "cod_indicador")
+      .withColumn("umbral_aplicado", F.when(F.col("clasificacion_corte") == 1, F.col("umbral_pequena"))
+                                      .when(F.col("clasificacion_corte") == 2, F.col("umbral_mediana"))
+                                      .otherwise(F.col("umbral_grande"))))
+v, u, af = F.col("valor_indicador"), F.col("umbral_aplicado"), F.col("registros_afectados")
+d = (d.withColumn("supera_umbral",
+            F.when(F.col("estado_evaluacion") != "EVALUADO", F.lit(None))
+             .when(F.col("operador") == "ABS_GE", F.abs(v) >= u)
+             .when(F.col("nivel") == "ELEMENTO", af >= u)          # entidad con alerta si # elementos afectados ≥ umbral
+             .otherwise(af >= u))                                 # SOC301: duplicados ≥ N
+      .withColumn("desviacion_umbral",
+            F.when(F.col("estado_evaluacion") != "EVALUADO", F.lit(None))
+             .when(F.col("sentido") == "PORCENTAJE_BILATERAL", F.abs(v) - u)
+             .otherwise(af - u)))
+
+fact_regla_soc = d.select(
+    "id_corte", F.lit(COD_PAQUETE).alias("cod_paquete"), "secuencia_fuente", "cod_indicador", "variable_evaluada",
+    "tipo_persona", "clasificacion_corte", "meta_ratio", "volumen_registros", "registros_evaluados",
+    "registros_afectados", "medida_actual", "medida_anterior", "valor_indicador", "umbral_aplicado",
+    F.col("umbral_elemento").alias("n_aplicado"), "supera_umbral", "desviacion_umbral", "sentido",
+    "estado_evaluacion", F.lit(ID_EJECUCION).alias("id_ejecucion"))
+
+def escribir(df, ruta):
+    """Reescribe solo los cortes presentes en df (reproceso idempotente, BRD 13)."""
+    cortes = [x[0] for x in df.select("id_corte").distinct().collect()]
+    w = df.write.format(FORMATO_SALIDA).partitionBy("id_corte").mode("overwrite")
+    if existe(ruta) and FORMATO_SALIDA == "delta":
+        w.option("replaceWhere", "id_corte IN (%s)" % ",".join("'%s'" % c for c in cortes)).save(ruta)
+    else:
+        spark.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic"); w.save(ruta)
+
+escribir(fact_regla_soc, RUTA_FACT)
+z_fact_soc = fact_regla_soc.orderBy("secuencia_fuente", "cod_indicador", "variable_evaluada")
+z_fact_soc.filter("supera_umbral OR estado_evaluacion <> 'EVALUADO'").show(60, truncate=False)
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 8. RESUMEN POR FUENTE (vista "Sociodemográfico" del tablero) =====================
+z_resumen = (fact_regla_soc.groupBy("id_corte", "secuencia_fuente", "clasificacion_corte")
+             .agg(F.countDistinct("cod_indicador").alias("indicadores_evaluados"),
+                  F.sum(F.col("supera_umbral").cast("int")).alias("reglas_con_alerta"),
+                  F.sum(F.when((F.col("tipo_persona") == "PN") & F.col("supera_umbral"), 1).otherwise(0)).alias("alertas_PN"),
+                  F.sum(F.when((F.col("tipo_persona") == "PJ") & F.col("supera_umbral"), 1).otherwise(0)).alias("alertas_PJ"))
+             .orderBy("secuencia_fuente"))
+z_resumen.show(truncate=False)
+
+
+
+#################### NUEVA CELDA ZEPPELIN ####################
+%spark.pyspark
+# ===================== 9. FACT_REGISTROAFECTADO (botón VER / detalle individual) =====================
+afectados = (elementos.filter("afectado").unionByName(dup_detalle)
+             .select(F.col("ID_CORTE").alias("id_corte"), F.lit(COD_PAQUETE).alias("cod_paquete"),
+                     F.col("SECUENCIA_FUENTE").alias("secuencia_fuente"), "cod_indicador", "variable_evaluada",
+                     "tipo_persona", F.col("llave_elemento").alias("llave_registro"),
+                     F.col("valor_medido").alias("valor_actual"), "n_aplicado",
+                     F.concat_ws(", ", "relacionados").alias("detalle_relacionados"),
+                     F.when(F.col("cod_indicador").startswith("SOC0"), "Valor asociado a más de N terceros")
+                      .when(F.col("cod_indicador") == "SOC301", "Registro duplicado: mismo tercero, valor y fecha_ultimo_reporte")
+                      .otherwise("Tercero asociado a más de N valores distintos").alias("criterio_validacion"),
+                     F.lit("Alerta").alias("resultado"), F.lit(ID_EJECUCION).alias("id_ejecucion")))
+escribir(afectados, RUTA_SALIDA + "/fact_registroafectado")
+afectados.groupBy("cod_indicador").count().orderBy("cod_indicador").show(40)
+afectados.orderBy("secuencia_fuente", "cod_indicador").show(15, truncate=False)
