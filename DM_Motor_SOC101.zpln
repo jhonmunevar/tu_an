@@ -1,0 +1,363 @@
+{
+  "name": "DM_Demo_Motor_SOC101_con_resultados",
+  "paragraphs": [
+    {
+      "text": "%md\n# dm_motor — Demo completo: SOC101 (terceros PN con múltiples teléfonos de residencia)\n| Celda | Qué muestra |\n|---|---|\n| 1 | Cargar el motor (librería `dm_motor`) |\n| 2 | **Qué esperamos de Jimmy**: formato de los archivos de carga (DDD 8.3) |\n| 3 | **Simulación de Jimmy**: las filas que él entregará, escritas como sus archivos |\n| 4 | **Conexión**: el motor lee esos archivos (misma línea que se usará con los reales) |\n| 5 | Datos (demo con el ejemplo del BRD; real = datalake) |\n| 6 | Uso del motor como **función** |\n| 7 | Uso del motor como **objeto** |\n| 8 | Detalle de afectados (botón VER del tablero) |\n| 9 | Jimmy cambia el N → cambia el resultado sin tocar código |",
+      "status": "FINISHED",
+      "config": {
+        "editorHide": true,
+        "editorMode": "ace/mode/markdown",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "markdown",
+          "editOnDblClick": true
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "HTML",
+            "data": "<div class='markdown-body'><h1>dm_motor — Demo completo: SOC101 (terceros PN con múltiples teléfonos de residencia)</h1>\n<table>\n<thead>\n<tr>\n<th>Celda</th>\n<th>Qué muestra</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n<td>Cargar el motor (librería <code>dm_motor</code>)</td>\n</tr>\n<tr>\n<td>2</td>\n<td><strong>Qué esperamos de Jimmy</strong>: formato de los archivos de carga (DDD 8.3)</td>\n</tr>\n<tr>\n<td>3</td>\n<td><strong>Simulación de Jimmy</strong>: las filas que él entregará, escritas como sus archivos</td>\n</tr>\n<tr>\n<td>4</td>\n<td><strong>Conexión</strong>: el motor lee esos archivos (misma línea que se usará con los reales)</td>\n</tr>\n<tr>\n<td>5</td>\n<td>Datos (demo con el ejemplo del BRD; real = datalake)</td>\n</tr>\n<tr>\n<td>6</td>\n<td>Uso del motor como <strong>función</strong></td>\n</tr>\n<tr>\n<td>7</td>\n<td>Uso del motor como <strong>objeto</strong></td>\n</tr>\n<tr>\n<td>8</td>\n<td>Detalle de afectados (botón VER del tablero)</td>\n</tr>\n<tr>\n<td>9</td>\n<td>Jimmy cambia el N → cambia el resultado sin tocar código</td>\n</tr>\n</tbody>\n</table></div>"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800000_507409714",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_0"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 1. CARGAR EL MOTOR =====\nsc.addPyFile(\"hdfs:///user/jmuneva/libs/dm_motor-0.1.0.zip\")\nimport dm_motor\nfrom dm_motor import calcular_indicador, MotorIndicadores, Parametros, CATALOGO\nfrom dm_motor.parametros import COLUMNAS, escribir_archivos\nfrom dm_motor.demo import fuente_demo\nprint(\"dm_motor\", dm_motor.__version__)\nprint(\"Definición de SOC101 en código (Anexo A):\", CATALOGO[\"SOC101\"])\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:07 PM",
+      "dateFinished": "Dec 30, 2026 03:00:07 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "dm_motor 0.1.0\nDefinición de SOC101 en código (Anexo A): Indicador(codigo='SOC101', patron='TERCERO_MULTI_VALOR', variable='TELEFONO_RESIDENCIA', tipo_persona='PN', operador='GT', nivel='ELEMENTO', sentido='NUMERICO_SUPERIOR', corte_anterior=False)\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800001_493402097",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_1"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 2. QUÉ ESPERAMOS DE JIMMY =====\n# Un archivo por tabla: PARAM_CARGA_<TABLA>_<AAAAMMDD>_<HHMMSS>.txt  |  separador '|'  |  UTF-8  |  encabezado\nfor tabla, cols in COLUMNAS.items():\n    print(\"PARAM_CARGA_%-17s TIPO_OPERACION|%s|ESTADO_REGISTRO\" % (tabla, \"|\".join(cols)))\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:14 PM",
+      "dateFinished": "Dec 30, 2026 03:00:14 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "PARAM_CARGA_PAQUETE           TIPO_OPERACION|COD_PAQUETE|NOMBRE|TIPO_PAQUETE|UNIDAD_MONETARIA|MANEJA_TIPO_REPORTE|FRECUENCIA_CORTE|ESTADO_REGISTRO\nPARAM_CARGA_INDICADOR         TIPO_OPERACION|COD_INDICADOR|NOMBRE|CATEGORIA|TIPO_UMBRAL|APLICA_RATIO|NOMBRE_ALERTA|ARCHIVO_SALIDA|TIPO_PERSONA|ESTADO_REGISTRO\nPARAM_CARGA_CLASIFICACION     TIPO_OPERACION|COD_CLASIFICACION|NOMBRE|VOLUMEN_MIN|VOLUMEN_MAX|META_RATIO|ESTADO_REGISTRO\nPARAM_CARGA_INDICADOR_PAQUETE TIPO_OPERACION|COD_INDICADOR|COD_PAQUETE|TIPO_REPORTE|UMBRAL_PEQUENA|UMBRAL_MEDIANA|UMBRAL_GRANDE|UMBRAL_ELEMENTO|ESTADO_REGISTRO\nPARAM_CARGA_VARIABLE          TIPO_OPERACION|COD_PAQUETE|NOMBRE_VARIABLE|DESCRIPCION|TIPO_VARIABLE|TABLA_FISICA|COLUMNA_FISICA|VALIDA_NULO|VALIDA_DOMINIO|REF_DOMINIO|ESTADO_REGISTRO\nPARAM_CARGA_HOMOLOGACION      TIPO_OPERACION|TIPO_HOMOLOGACION|COD_PAQUETE|NOMBRE_VARIABLE|VALOR_ORIGEN|VALOR_DESTINO|ATRIBUTO|DESCRIPCION|ESTADO_REGISTRO\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800002_532636676",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_2"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 3. SIMULACIÓN DE JIMMY: las filas que él entregaría para SOC101 =====\nTABLA = \"PENDIENTE_P48_tabla_sociodemografica\"          # tabla real del datalake (pendiente)\ndatos_jimmy = {\n    \"INDICADOR_PAQUETE\": [   # indicador | paquete | tipo reporte | umbral P | M | G | N (umbral_elemento)\n        [\"SOC101\", \"SO\", \"NO_APLICA\", \"1\", \"1\", \"1\", \"2\"]],\n    \"VARIABLE\": [            # paquete | variable lógica | descripción | tipo | tabla | columna(s) física(s) | valida_nulo | valida_dominio | ref_dominio\n        [\"SO\", \"ID_TERCERO\",          \"Tipo + numero id\",      \"CODIGO\",   TABLA, \"TIPO_IDENTIFICACION,NUMERO_IDENTIFICACION\", \"0\", \"0\", \"\"],\n        [\"SO\", \"TIPO_IDENTIFICACION\", \"Tipo de documento\",     \"CODIGO\",   TABLA, \"TIPO_IDENTIFICACION\", \"0\", \"0\", \"\"],\n        [\"SO\", \"SECUENCIA_FUENTE\",    \"Fuente (soc_fuentes)\",  \"NUMERICO\", TABLA, \"SECUENCIA_FUENTE\",    \"0\", \"0\", \"\"],\n        [\"SO\", \"FECHA_CORTE\",         \"Fecha de corte\",        \"FECHA\",    TABLA, \"FECHA_CORTE\",         \"0\", \"0\", \"\"],\n        [\"SO\", \"TELEFONO_RESIDENCIA\", \"Telefono+ciudad+depto\", \"TEXTO\",    TABLA, \"TELEFONO_RESIDENCIA,CIUDAD_RESIDENCIA,DEPTO_RESIDENCIA\", \"1\", \"0\", \"\"]],\n    \"HOMOLOGACION\": [        # tipo | paquete | variable | valor origen (tipo doc) | destino (PN/PJ) | atributo | descripción\n        [\"TIPO_PERSONA\", \"SO\", \"TIPO_IDENTIFICACION\", t, \"PN\", \"\", \"\"] for t in [\"1\", \"3\", \"4\", \"5\", \"6\", \"9\", \"10\", \"12\", \"13\"]\n    ] + [[\"TIPO_PERSONA\", \"SO\", \"TIPO_IDENTIFICACION\", t, \"PJ\", \"\", \"\"] for t in [\"2\", \"7\", \"8\", \"11\"]],\n    \"CLASIFICACION\": [       # código | nombre | volumen min | volumen max | meta ratio\n        [\"1\", \"PEQUENA\", \"0\", \"100000\", \"85\"], [\"2\", \"MEDIANA\", \"100001\", \"1000000\", \"90\"], [\"3\", \"GRANDE\", \"1000001\", \"\", \"95\"]],\n}\n# Se escriben como los archivos que entregaría Jimmy\nCARPETA_JIMMY = \"/tmp/dm_prm_simulado_jmuneva\"\nfor ruta in escribir_archivos(CARPETA_JIMMY, datos_jimmy):\n    print(\"\\n#\", ruta)\n    print(\"\".join(open(ruta).readlines()[:3]), end=\"\")\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:21 PM",
+      "dateFinished": "Dec 30, 2026 03:00:21 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "\n# /tmp/dm_prm_simulado_jmuneva/PARAM_CARGA_INDICADOR_PAQUETE_20261230_000000.txt\nTIPO_OPERACION|COD_INDICADOR|COD_PAQUETE|TIPO_REPORTE|UMBRAL_PEQUENA|UMBRAL_MEDIANA|UMBRAL_GRANDE|UMBRAL_ELEMENTO|ESTADO_REGISTRO\nI|SOC101|SO|NO_APLICA|1|1|1|2|A00S\n\n# /tmp/dm_prm_simulado_jmuneva/PARAM_CARGA_VARIABLE_20261230_000000.txt\nTIPO_OPERACION|COD_PAQUETE|NOMBRE_VARIABLE|DESCRIPCION|TIPO_VARIABLE|TABLA_FISICA|COLUMNA_FISICA|VALIDA_NULO|VALIDA_DOMINIO|REF_DOMINIO|ESTADO_REGISTRO\nI|SO|ID_TERCERO|Tipo + numero id|CODIGO|PENDIENTE_P48_tabla_sociodemografica|TIPO_IDENTIFICACION,NUMERO_IDENTIFICACION|0|0||A00S\nI|SO|TIPO_IDENTIFICACION|Tipo de documento|CODIGO|PENDIENTE_P48_tabla_sociodemografica|TIPO_IDENTIFICACION|0|0||A00S\n\n# /tmp/dm_prm_simulado_jmuneva/PARAM_CARGA_HOMOLOGACION_20261230_000000.txt\nTIPO_OPERACION|TIPO_HOMOLOGACION|COD_PAQUETE|NOMBRE_VARIABLE|VALOR_ORIGEN|VALOR_DESTINO|ATRIBUTO|DESCRIPCION|ESTADO_REGISTRO\nI|TIPO_PERSONA|SO|TIPO_IDENTIFICACION|1|PN|||A00S\nI|TIPO_PERSONA|SO|TIPO_IDENTIFICACION|3|PN|||A00S\n\n# /tmp/dm_prm_simulado_jmuneva/PARAM_CARGA_CLASIFICACION_20261230_000000.txt\nTIPO_OPERACION|COD_CLASIFICACION|NOMBRE|VOLUMEN_MIN|VOLUMEN_MAX|META_RATIO|ESTADO_REGISTRO\nI|1|PEQUENA|0|100000|85|A00S\nI|2|MEDIANA|100001|1000000|90|A00S\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800003_539814676",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_3"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 4. CONEXIÓN CON JIMMY: el motor lee sus archivos =====\nprm = Parametros.desde_archivos(spark, CARPETA_JIMMY)\n# Con la entrega real solo cambia la ruta:  prm = Parametros.desde_archivos(spark, \"/user/<ruta_jimmy>/dm_prm\")\n# Si los carga en tablas:                   prm = Parametros.desde_tablas(spark, \"<esquema>\")\nprint(\"== PRM_INDICADOR_PAQUETE\"); prm.prm_indicador_paquete.show(truncate=False)\nprint(\"== PRM_VARIABLE\"); prm.prm_variable.select(\"nombre_variable\", \"tipo_variable\", \"columna_fisica\").show(truncate=False)\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:28 PM",
+      "dateFinished": "Dec 30, 2026 03:00:28 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "== PRM_INDICADOR_PAQUETE\n+-------------+-----------+------------+--------------+--------------+-------------+---------------+\n|cod_indicador|cod_paquete|tipo_reporte|umbral_pequena|umbral_mediana|umbral_grande|umbral_elemento|\n+-------------+-----------+------------+--------------+--------------+-------------+---------------+\n|SOC101       |SO         |NO_APLICA   |1.0           |1.0           |1.0          |2.0            |\n+-------------+-----------+------------+--------------+--------------+-------------+---------------+\n\n== PRM_VARIABLE\n+-------------------+-------------+------------------------------------------------------+\n|nombre_variable    |tipo_variable|columna_fisica                                        |\n+-------------------+-------------+------------------------------------------------------+\n|ID_TERCERO         |CODIGO       |TIPO_IDENTIFICACION,NUMERO_IDENTIFICACION             |\n|TIPO_IDENTIFICACION|CODIGO       |TIPO_IDENTIFICACION                                   |\n|SECUENCIA_FUENTE   |NUMERICO     |SECUENCIA_FUENTE                                      |\n|FECHA_CORTE        |FECHA        |FECHA_CORTE                                           |\n|TELEFONO_RESIDENCIA|TEXTO        |TELEFONO_RESIDENCIA,CIUDAD_RESIDENCIA,DEPTO_RESIDENCIA|\n+-------------------+-------------+------------------------------------------------------+\n\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800004_262581500",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_4"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 5. DATOS =====\ndf_soc = fuente_demo(spark)      # demo: incluye el ejemplo del BRD (tercero 1234 con 3 teléfonos)\n# Real: df_soc = spark.read.format(\"delta\").load(\"/datalake/spbcifin/<tabla_sociodemografica>\")\ndf_soc.filter(\"NUMERO_IDENTIFICACION = '1234' AND SECUENCIA_FUENTE = 2344\") \\\n      .select(\"SECUENCIA_FUENTE\", \"TIPO_IDENTIFICACION\", \"NUMERO_IDENTIFICACION\", \"TELEFONO_RESIDENCIA\").show()\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:35 PM",
+      "dateFinished": "Dec 30, 2026 03:00:35 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "+----------------+-------------------+---------------------+-------------------+\n|SECUENCIA_FUENTE|TIPO_IDENTIFICACION|NUMERO_IDENTIFICACION|TELEFONO_RESIDENCIA|\n+----------------+-------------------+---------------------+-------------------+\n|            2344|                  1|                 1234|            2938982|\n|            2344|                  1|                 1234|            7236980|\n|            2344|                  1|                 1234|            6148414|\n+----------------+-------------------+---------------------+-------------------+\n\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800005_387186733",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_5"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 6. USO COMO FUNCIÓN: se envía el código del indicador, devuelve el resultado =====\nres = calcular_indicador(spark, \"SOC101\", fuente=df_soc, parametros=prm)\nres.fact_regla.select(\"secuencia_fuente\", \"cod_indicador\", \"registros_evaluados\", \"registros_afectados\",\n                      \"n_aplicado\", \"umbral_aplicado\", \"supera_umbral\", \"desviacion_umbral\").show()\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:42 PM",
+      "dateFinished": "Dec 30, 2026 03:00:42 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "+----------------+-------------+-------------------+-------------------+----------+---------------+-------------+-----------------+\n|secuencia_fuente|cod_indicador|registros_evaluados|registros_afectados|n_aplicado|umbral_aplicado|supera_umbral|desviacion_umbral|\n+----------------+-------------+-------------------+-------------------+----------+---------------+-------------+-----------------+\n|            2344|       SOC101|                207|                  1|       2.0|            1.0|         true|              0.0|\n|             522|       SOC101|                210|                  1|       2.0|            1.0|         true|              0.0|\n|            2541|       SOC101|                205|                  1|       2.0|            1.0|         true|              0.0|\n+----------------+-------------+-------------------+-------------------+----------+---------------+-------------+-----------------+\n\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800006_610590190",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_6"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 7. USO COMO OBJETO: se crea el motor una vez y se le piden indicadores =====\nmotor = MotorIndicadores(spark, parametros=prm, cod_paquete=\"SO\")\nres = motor.calcular(\"SOC101\", fuente=df_soc)\n# motor.calcular([\"SOC101\", \"SOC105\"], fuente=df_soc)   -> varios\n# motor.calcular_implementados(fuente=df_soc)             -> todos los parametrizados\n# res.guardar(\"/user/jmuneva/data_monitoring\")            -> escribe Fact_Regla y fact_REGISTROAFECTADO\nres.resumen().show()\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:49 PM",
+      "dateFinished": "Dec 30, 2026 03:00:49 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "+-------------+-----------------+------------------+-------------------+\n|cod_indicador|fuentes_evaluadas|fuentes_con_alerta|elementos_afectados|\n+-------------+-----------------+------------------+-------------------+\n|       SOC101|                3|                 3|                  3|\n+-------------+-----------------+------------------+-------------------+\n\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800007_775404167",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_7"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 8. DETALLE DE AFECTADOS (botón VER del tablero) =====\nres.afectados.select(\"secuencia_fuente\", \"llave_registro\", \"valor_actual\", \"n_aplicado\",\n                     \"detalle_relacionados\", \"criterio_validacion\").show(truncate=False)\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:00:56 PM",
+      "dateFinished": "Dec 30, 2026 03:00:56 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "+----------------+--------------+------------+----------+-------------------------------------------------------------------------------------+---------------------------------------------+\n|secuencia_fuente|llave_registro|valor_actual|n_aplicado|detalle_relacionados                                                                 |criterio_validacion                          |\n+----------------+--------------+------------+----------+-------------------------------------------------------------------------------------+---------------------------------------------+\n|2344            |1-1234        |3           |2.0       |2938982|BOGOTA|CUNDINAMARCA, 6148414|BOGOTA|CUNDINAMARCA, 7236980|BOGOTA|CUNDINAMARCA|Tercero asociado a mas de N valores distintos|\n|522             |1-1234        |3           |2.0       |2938982|BOGOTA|CUNDINAMARCA, 6148414|BOGOTA|CUNDINAMARCA, 7236980|BOGOTA|CUNDINAMARCA|Tercero asociado a mas de N valores distintos|\n|2541            |1-1234        |3           |2.0       |2938982|BOGOTA|CUNDINAMARCA, 6148414|BOGOTA|CUNDINAMARCA, 7236980|BOGOTA|CUNDINAMARCA|Tercero asociado a mas de N valores distintos|\n+----------------+--------------+------------+----------+-------------------------------------------------------------------------------------+---------------------------------------------+\n\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800008_482312583",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_8"
+    },
+    {
+      "text": "%spark.pyspark\n# ===== 9. JIMMY CAMBIA EL N A 3 -> cambia el resultado, el código no =====\ndatos_jimmy[\"INDICADOR_PAQUETE\"] = [[\"SOC101\", \"SO\", \"NO_APLICA\", \"1\", \"1\", \"1\", \"3\"]]\nescribir_archivos(CARPETA_JIMMY, datos_jimmy)\nres3 = calcular_indicador(spark, \"SOC101\", fuente=df_soc, parametros=Parametros.desde_archivos(spark, CARPETA_JIMMY))\nres3.fact_regla.select(\"secuencia_fuente\", \"n_aplicado\", \"registros_afectados\", \"supera_umbral\").show()\n",
+      "status": "FINISHED",
+      "user": "jmuneva",
+      "dateStarted": "Dec 30, 2026 03:01:03 PM",
+      "dateFinished": "Dec 30, 2026 03:01:03 PM",
+      "config": {
+        "editorMode": "ace/mode/python",
+        "colWidth": 12.0,
+        "fontSize": 9.0,
+        "editorSetting": {
+          "language": "python",
+          "editOnDblClick": false
+        }
+      },
+      "results": {
+        "code": "SUCCESS",
+        "msg": [
+          {
+            "type": "TEXT",
+            "data": "+----------------+----------+-------------------+-------------+\n|secuencia_fuente|n_aplicado|registros_afectados|supera_umbral|\n+----------------+----------+-------------------+-------------+\n|             522|       3.0|                  0|        false|\n|            2344|       3.0|                  0|        false|\n|            2541|       3.0|                  0|        false|\n+----------------+----------+-------------------+-------------+\n\n"
+          }
+        ]
+      },
+      "id": "paragraph_1767124800009_916392223",
+      "title": "",
+      "settings": {
+        "params": {},
+        "forms": {}
+      },
+      "apps": [],
+      "runtimeInfos": {},
+      "progressUpdateIntervalMs": 500,
+      "jobName": "paragraph_9"
+    }
+  ],
+  "config": {
+    "isZeppelinNotebookCronEnable": false
+  },
+  "info": {},
+  "id": "2MDEMOSOC101",
+  "defaultInterpreterGroup": "spark",
+  "version": "0.10.1",
+  "noteParams": {},
+  "noteForms": {},
+  "angularObjects": {}
+}
