@@ -1,0 +1,49 @@
+{
+ "name": "DM_Demo_Motor_SOC101",
+ "paragraphs": [
+  {
+   "text": "%md\n# dm_motor — Demo completo: SOC101 (terceros PN con múltiples teléfonos de residencia)\n| Celda | Qué muestra |\n|---|---|\n| 1 | Cargar el motor (librería `dm_motor`) |\n| 2 | **Qué esperamos de Jimmy**: formato de los archivos de carga (DDD 8.3) |\n| 3 | **Simulación de Jimmy**: las filas que él entregará, escritas como sus archivos |\n| 4 | **Conexión**: el motor lee esos archivos (misma línea que se usará con los reales) |\n| 5 | Datos (demo con el ejemplo del BRD; real = datalake) |\n| 6 | Uso del motor como **función** |\n| 7 | Uso del motor como **objeto** |\n| 8 | Detalle de afectados (botón VER del tablero) |\n| 9 | Jimmy cambia el N → cambia el resultado sin tocar código |",
+   "config": {
+    "editorHide": true
+   }
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 1. CARGAR EL MOTOR =====\nsc.addPyFile(\"hdfs:///user/jmuneva/libs/dm_motor-0.1.0.zip\")\nimport dm_motor\nfrom dm_motor import calcular_indicador, MotorIndicadores, Parametros, CATALOGO\nfrom dm_motor.parametros import COLUMNAS, escribir_archivos\nfrom dm_motor.demo import fuente_demo\nprint(\"dm_motor\", dm_motor.__version__)\nprint(\"Definición de SOC101 en código (Anexo A):\", CATALOGO[\"SOC101\"])\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 2. QUÉ ESPERAMOS DE JIMMY =====\n# Un archivo por tabla: PARAM_CARGA_<TABLA>_<AAAAMMDD>_<HHMMSS>.txt  |  separador '|'  |  UTF-8  |  encabezado\nfor tabla, cols in COLUMNAS.items():\n    print(\"PARAM_CARGA_%-17s TIPO_OPERACION|%s|ESTADO_REGISTRO\" % (tabla, \"|\".join(cols)))\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 3. SIMULACIÓN DE JIMMY: las filas que él entregaría para SOC101 =====\nTABLA = \"PENDIENTE_P48_tabla_sociodemografica\"          # tabla real del datalake (pendiente)\ndatos_jimmy = {\n    \"INDICADOR_PAQUETE\": [   # indicador | paquete | tipo reporte | umbral P | M | G | N (umbral_elemento)\n        [\"SOC101\", \"SO\", \"NO_APLICA\", \"1\", \"1\", \"1\", \"2\"]],\n    \"VARIABLE\": [            # paquete | variable lógica | descripción | tipo | tabla | columna(s) física(s) | valida_nulo | valida_dominio | ref_dominio\n        [\"SO\", \"ID_TERCERO\",          \"Tipo + numero id\",      \"CODIGO\",   TABLA, \"TIPO_IDENTIFICACION,NUMERO_IDENTIFICACION\", \"0\", \"0\", \"\"],\n        [\"SO\", \"TIPO_IDENTIFICACION\", \"Tipo de documento\",     \"CODIGO\",   TABLA, \"TIPO_IDENTIFICACION\", \"0\", \"0\", \"\"],\n        [\"SO\", \"SECUENCIA_FUENTE\",    \"Fuente (soc_fuentes)\",  \"NUMERICO\", TABLA, \"SECUENCIA_FUENTE\",    \"0\", \"0\", \"\"],\n        [\"SO\", \"FECHA_CORTE\",         \"Fecha de corte\",        \"FECHA\",    TABLA, \"FECHA_CORTE\",         \"0\", \"0\", \"\"],\n        [\"SO\", \"TELEFONO_RESIDENCIA\", \"Telefono+ciudad+depto\", \"TEXTO\",    TABLA, \"TELEFONO_RESIDENCIA,CIUDAD_RESIDENCIA,DEPTO_RESIDENCIA\", \"1\", \"0\", \"\"]],\n    \"HOMOLOGACION\": [        # tipo | paquete | variable | valor origen (tipo doc) | destino (PN/PJ) | atributo | descripción\n        [\"TIPO_PERSONA\", \"SO\", \"TIPO_IDENTIFICACION\", t, \"PN\", \"\", \"\"] for t in [\"1\", \"3\", \"4\", \"5\", \"6\", \"9\", \"10\", \"12\", \"13\"]\n    ] + [[\"TIPO_PERSONA\", \"SO\", \"TIPO_IDENTIFICACION\", t, \"PJ\", \"\", \"\"] for t in [\"2\", \"7\", \"8\", \"11\"]],\n    \"CLASIFICACION\": [       # código | nombre | volumen min | volumen max | meta ratio\n        [\"1\", \"PEQUENA\", \"0\", \"100000\", \"85\"], [\"2\", \"MEDIANA\", \"100001\", \"1000000\", \"90\"], [\"3\", \"GRANDE\", \"1000001\", \"\", \"95\"]],\n}\n# Se escriben como los archivos que entregaría Jimmy\nCARPETA_JIMMY = \"/tmp/dm_prm_simulado_jmuneva\"\nfor ruta in escribir_archivos(CARPETA_JIMMY, datos_jimmy):\n    print(\"\\n#\", ruta)\n    print(\"\".join(open(ruta).readlines()[:3]), end=\"\")\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 4. CONEXIÓN CON JIMMY: el motor lee sus archivos =====\nprm = Parametros.desde_archivos(spark, CARPETA_JIMMY)\n# Con la entrega real solo cambia la ruta:  prm = Parametros.desde_archivos(spark, \"/user/<ruta_jimmy>/dm_prm\")\n# Si los carga en tablas:                   prm = Parametros.desde_tablas(spark, \"<esquema>\")\nprint(\"== PRM_INDICADOR_PAQUETE\"); prm.prm_indicador_paquete.show(truncate=False)\nprint(\"== PRM_VARIABLE\"); prm.prm_variable.select(\"nombre_variable\", \"tipo_variable\", \"columna_fisica\").show(truncate=False)\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 5. DATOS =====\ndf_soc = fuente_demo(spark)      # demo: incluye el ejemplo del BRD (tercero 1234 con 3 teléfonos)\n# Real: df_soc = spark.read.format(\"delta\").load(\"/datalake/spbcifin/<tabla_sociodemografica>\")\ndf_soc.filter(\"NUMERO_IDENTIFICACION = '1234' AND SECUENCIA_FUENTE = 2344\") \\\n      .select(\"SECUENCIA_FUENTE\", \"TIPO_IDENTIFICACION\", \"NUMERO_IDENTIFICACION\", \"TELEFONO_RESIDENCIA\").show()\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 6. USO COMO FUNCIÓN: se envía el código del indicador, devuelve el resultado =====\nres = calcular_indicador(spark, \"SOC101\", fuente=df_soc, parametros=prm)\nres.fact_regla.select(\"secuencia_fuente\", \"cod_indicador\", \"registros_evaluados\", \"registros_afectados\",\n                      \"n_aplicado\", \"umbral_aplicado\", \"supera_umbral\", \"desviacion_umbral\").show()\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 7. USO COMO OBJETO: se crea el motor una vez y se le piden indicadores =====\nmotor = MotorIndicadores(spark, parametros=prm, cod_paquete=\"SO\")\nres = motor.calcular(\"SOC101\", fuente=df_soc)\n# motor.calcular([\"SOC101\", \"SOC105\"], fuente=df_soc)   -> varios\n# motor.calcular_implementados(fuente=df_soc)             -> todos los parametrizados\n# res.guardar(\"/user/jmuneva/data_monitoring\")            -> escribe Fact_Regla y fact_REGISTROAFECTADO\nres.resumen().show()\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 8. DETALLE DE AFECTADOS (botón VER del tablero) =====\nres.afectados.select(\"secuencia_fuente\", \"llave_registro\", \"valor_actual\", \"n_aplicado\",\n                     \"detalle_relacionados\", \"criterio_validacion\").show(truncate=False)\n",
+   "config": {}
+  },
+  {
+   "text": "%spark.pyspark\n# ===== 9. JIMMY CAMBIA EL N A 3 -> cambia el resultado, el código no =====\ndatos_jimmy[\"INDICADOR_PAQUETE\"] = [[\"SOC101\", \"SO\", \"NO_APLICA\", \"1\", \"1\", \"1\", \"3\"]]\nescribir_archivos(CARPETA_JIMMY, datos_jimmy)\nres3 = calcular_indicador(spark, \"SOC101\", fuente=df_soc, parametros=Parametros.desde_archivos(spark, CARPETA_JIMMY))\nres3.fact_regla.select(\"secuencia_fuente\", \"n_aplicado\", \"registros_afectados\", \"supera_umbral\").show()\n",
+   "config": {}
+  }
+ ],
+ "config": {},
+ "info": {}
+}
